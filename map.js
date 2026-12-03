@@ -366,6 +366,13 @@ map.once("style.load", async () => {
   ];
 
   map.on("click", (e) => {
+    // Citi Bike stations sit on top and get their own popup.
+    if (
+      map.getLayer("citibike-stations") &&
+      map.queryRenderedFeatures(e.point, { layers: ["citibike-stations"] }).length
+    ) {
+      return;
+    }
     const features = map.queryRenderedFeatures(e.point, { layers: routeLayers });
     if (!features.length) return;
 
@@ -549,3 +556,167 @@ paletteToggle.addEventListener("click", function () {
 paletteClose.addEventListener("click", hidePalette);
 
 initPalettePicker();
+
+// ---------------------------------------------------------------------------
+// Citi Bike stations (live, on by default, preference saved in localStorage).
+// Data comes from the Worker in worker/, which slims Citi Bike's GBFS feeds.
+// ---------------------------------------------------------------------------
+const CITIBIKE_API =
+  location.hostname === "bikelanes.nyc"
+    ? "/api/citibike/"
+    : "https://bikelanes.nyc/api/citibike/"; // local dev
+const CITIBIKE_COLOR = "#FF00BF";
+const CITIBIKE_REFRESH_MS = 60 * 1000; // matches the Worker's status cache
+const CITIBIKE_PREF_KEY = "bikemap-citibike";
+
+let citibikeEnabled = localStorage.getItem(CITIBIKE_PREF_KEY) !== "0";
+let citibikeStations = null; // {v, s: [[lon, lat, name], ...]}
+let citibikeTimer = null;
+let citibikeLastFetch = 0;
+const citibikeToggle = document.getElementById("citibike-toggle");
+
+async function getJSON(path) {
+  const res = await fetch(CITIBIKE_API + path);
+  if (!res.ok) throw new Error(`${path}: HTTP ${res.status}`);
+  return res.json();
+}
+
+async function fetchCitibikeGeoJSON() {
+  if (!citibikeStations) citibikeStations = await getJSON("stations");
+  let status = await getJSON("status");
+  if (status.v !== citibikeStations.v) {
+    // Station list changed since we loaded it; refetch so indexes line up.
+    [citibikeStations, status] = await Promise.all([
+      getJSON("stations?v=" + status.v),
+      getJSON("status"),
+    ]);
+  }
+  const features = [];
+  status.s.forEach(([classic, ebikes, docks, state], i) => {
+    const st = citibikeStations.s[i];
+    if (!st || state < 0) return;
+    features.push({
+      type: "Feature",
+      geometry: { type: "Point", coordinates: [st[0], st[1]] },
+      properties: {
+        name: st[2],
+        classic,
+        ebikes,
+        bikes: classic + ebikes,
+        docks,
+        renting: state,
+      },
+    });
+  });
+  citibikeLastFetch = Date.now();
+  return { type: "FeatureCollection", features };
+}
+
+function addCitibikeLayers(data) {
+  map.addSource("citibike", { type: "geojson", data });
+  const empty = ["any", ["==", ["get", "renting"], 0], ["==", ["get", "bikes"], 0]];
+  map.addLayer({
+    id: "citibike-stations",
+    type: "circle",
+    source: "citibike",
+    paint: {
+      "circle-radius": ["interpolate", ["linear"], ["zoom"], 11, 2.5, 14, 6, 17, 11],
+      "circle-color": ["case", empty, "#9CA3AF", CITIBIKE_COLOR],
+      "circle-stroke-color": "white",
+      "circle-stroke-width": ["interpolate", ["linear"], ["zoom"], 11, 0.5, 14, 1.5],
+    },
+  });
+  map.addLayer({
+    id: "citibike-counts",
+    type: "symbol",
+    source: "citibike",
+    minzoom: 15,
+    layout: {
+      "text-field": ["to-string", ["get", "bikes"]],
+      "text-size": ["interpolate", ["linear"], ["zoom"], 15, 9, 17, 12],
+      "text-font": ["Noto Sans Bold"],
+      "text-allow-overlap": true,
+    },
+    paint: { "text-color": "white" },
+  });
+}
+
+async function refreshCitibike() {
+  if (!citibikeEnabled || document.hidden) return;
+  try {
+    const data = await fetchCitibikeGeoJSON();
+    if (!citibikeEnabled) return;
+    const src = map.getSource("citibike");
+    if (src) src.setData(data);
+    else addCitibikeLayers(data);
+  } catch (err) {
+    console.warn("Citi Bike feed unavailable", err);
+  }
+}
+
+function setCitibikeEnabled(on) {
+  citibikeEnabled = on;
+  localStorage.setItem(CITIBIKE_PREF_KEY, on ? "1" : "0");
+  citibikeToggle.classList.toggle("active", on);
+  citibikeToggle.setAttribute("aria-pressed", String(on));
+  citibikeToggle.title = (on ? "Hide" : "Show") + " Citi Bike stations";
+
+  clearInterval(citibikeTimer);
+  citibikeTimer = null;
+  const vis = on ? "visible" : "none";
+  for (const id of ["citibike-stations", "citibike-counts"]) {
+    if (map.getLayer(id)) map.setLayoutProperty(id, "visibility", vis);
+  }
+  if (on) {
+    if (Date.now() - citibikeLastFetch > CITIBIKE_REFRESH_MS) refreshCitibike();
+    citibikeTimer = setInterval(refreshCitibike, CITIBIKE_REFRESH_MS);
+  }
+}
+
+citibikeToggle.addEventListener("click", () => {
+  if (!map.isStyleLoaded()) return;
+  setCitibikeEnabled(!citibikeEnabled);
+});
+
+// Catch up immediately when the tab comes back after being hidden.
+document.addEventListener("visibilitychange", () => {
+  if (
+    !document.hidden &&
+    citibikeEnabled &&
+    Date.now() - citibikeLastFetch > CITIBIKE_REFRESH_MS
+  ) {
+    refreshCitibike();
+  }
+});
+
+map.on("click", "citibike-stations", (e) => {
+  const p = e.features[0].properties;
+  const div = document.createElement("div");
+  div.innerHTML = `<div class="popup-inner">
+      <div class="popup-accent" style="background-color: ${CITIBIKE_COLOR}"></div>
+      <div class="popup-body">
+        <div class="popup-title"></div>
+        <div class="popup-type">${p.renting ? "Citi Bike station" : "Citi Bike station · not renting"}</div>
+        <div class="popup-counts">
+          <div><b>${p.classic}</b>Classic</div>
+          <div><b>${p.ebikes}</b>E-bikes</div>
+          <div><b>${p.docks}</b>Docks</div>
+        </div>
+      </div>
+    </div>`;
+  div.querySelector(".popup-title").textContent = p.name;
+  new maplibregl.Popup({ closeButton: true, closeOnClick: true })
+    .setLngLat(e.features[0].geometry.coordinates)
+    .setDOMContent(div)
+    .addTo(map);
+});
+map.on("mouseenter", "citibike-stations", () => {
+  map.getCanvas().style.cursor = "pointer";
+});
+map.on("mouseleave", "citibike-stations", () => {
+  map.getCanvas().style.cursor = "";
+});
+
+// Restore the saved preference after the initial map + bike lanes finish loading,
+// so the station download does not compete with them.
+map.once("load", () => setCitibikeEnabled(citibikeEnabled));

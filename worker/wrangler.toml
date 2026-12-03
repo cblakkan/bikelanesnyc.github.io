@@ -1,0 +1,8 @@
+name = "bikelanes-citibike"
+main = "src/index.js"
+compatibility_date = "2026-12-01"
+
+# Same-origin API on the existing Cloudflare zone (GitHub Pages serves the rest).
+routes = [
+  { pattern = "bikelanes.nyc/api/citibike/*", zone_name = "bikelanes.nyc" },
+]

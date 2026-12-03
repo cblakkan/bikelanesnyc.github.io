@@ -104,7 +104,7 @@
     #legend-content {
         position: absolute;
         right: 10px;
-        top: 245px;
+        top: 290px;
         z-index: 300;
         width: 220px;
         background: white;
@@ -205,11 +205,57 @@
         background-color: #f0f0f0;
     }
 
+    /* Citi Bike stations toggle button */
+    #citibike-toggle {
+        position: absolute;
+        right: 10px;
+        top: 245px;
+        width: 40px;
+        height: 40px;
+        z-index: 100;
+        background: white;
+        border: 1px solid rgba(0,0,0,0.2);
+        border-radius: 8px;
+        user-select: none;
+        -webkit-user-select: none;
+        cursor: pointer;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        box-shadow: 0 2px 6px rgba(0,0,0,0.15);
+        transition: background-color 0.15s ease;
+    }
+    #citibike-toggle svg {
+        width: 22px;
+        height: 22px;
+    }
+    #citibike-toggle:hover {
+        background-color: #f0f0f0;
+    }
+    #citibike-toggle.active {
+        background-color: #FF00BF;
+        border-color: #FF00BF;
+    }
+    #citibike-toggle.active svg {
+        stroke: white;
+    }
+    .popup-counts {
+        display: flex;
+        gap: 12px;
+        margin-top: 6px;
+        font-size: 12px;
+        color: #333;
+    }
+    .popup-counts b {
+        font-size: 15px;
+        display: block;
+    }
+
     /* Palette picker panel */
     #palette-content {
         position: absolute;
         right: 10px;
-        top: 245px;
+        top: 290px;
         z-index: 300;
         width: 220px;
         background: white;
@@ -354,6 +400,13 @@
                 <circle id="pdot-1" cx="16" cy="8" r="3.5" fill="#4F46E5"/>
                 <circle id="pdot-2" cx="8" cy="16" r="3.5" fill="#EC4899"/>
                 <circle id="pdot-3" cx="16" cy="16" r="3.5" fill="#EA580C"/>
+            </svg>
+        </div>
+        <div id="citibike-toggle" role="button" aria-pressed="false" title="Show Citi Bike stations">
+            <svg viewBox="0 0 24 24" fill="none" stroke="#333" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+                <circle cx="6" cy="16" r="3.5"/>
+                <circle cx="18" cy="16" r="3.5"/>
+                <path d="M6 16l4-7h6l2 7M10 9l3 7h-7M9 6h3M15 6h2l-1 3"/>
             </svg>
         </div>
         <div id="legend-overlay"></div>

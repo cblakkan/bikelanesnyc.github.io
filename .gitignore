@@ -1,2 +1,4 @@
 .playwright-mcp/
 .claude
+.wrangler
+node_modules
